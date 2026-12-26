@@ -232,13 +232,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         return False
 
-    # Forward the scan_interval number entity before any LG call so users can
-    # adjust the polling rate even when the LG cloud is unreachable.
     hass.data.setdefault(DOMAIN, {})[CONF_SCAN_INTERVAL] = int(
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     )
-    await hass.config_entries.async_forward_entry_setups(entry, [Platform.NUMBER])
-    entry.async_on_unload(entry.add_update_listener(_options_update_listener))
 
     log_info: bool = hass.data[DOMAIN].get(SIGNAL_RELOAD_ENTRY, 0) < 2
     if log_info:
@@ -284,9 +280,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.warning(
                 "Connection not available. ThinQ platform not ready", exc_info=exc
             )
-        # Keep the entry loaded so the number entity is usable and the user
-        # can adjust scan_interval; reload the entry once LG is reachable.
-        return True
+        raise ConfigEntryNotReady(
+            "Connection not available. ThinQ platform not ready"
+        ) from exc
 
     if not client.has_devices:
         _LOGGER.error("No ThinQ devices found. Component setup aborted")
@@ -304,12 +300,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "Connection not available. ThinQ platform not ready", exc_info=exc
             )
         await client.close()
-        return True
+        raise ConfigEntryNotReady(
+            "Connection not available. ThinQ platform not ready"
+        ) from exc
 
     if discovered_devices is None:
         await client.close()
         _LOGGER.warning("ThinQ platform not ready: no devices found")
-        return True
+        raise ConfigEntryNotReady("ThinQ platform not ready: no devices found")
 
     # remove device not available anymore
     dev_ids = [v for ids in discovered_devices.values() for v in ids]
@@ -343,9 +341,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DISCOVERED_DEVICES: discovered_devices,
         }
     )
-    await hass.config_entries.async_forward_entry_setups(
-        entry, [p for p in SMARTTHINQ_PLATFORMS if p is not Platform.NUMBER]
-    )
+    entry.async_on_unload(entry.add_update_listener(_options_update_listener))
+    await hass.config_entries.async_forward_entry_setups(entry, SMARTTHINQ_PLATFORMS)
 
     start_devices_discovery(hass, entry, client)
 
